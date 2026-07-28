@@ -1,0 +1,7 @@
+.spago/
+output/
+node_modules/
+.DS_Store
+.direnv/
+cli/graph-json-check.js
+examples/force-graph/app.js

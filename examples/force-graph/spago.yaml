@@ -1,0 +1,21 @@
+package:
+  name: hylograph-graph-json-example
+  description: Worked example — a JSON file to a rendered force-directed graph
+  dependencies:
+    - aff
+    - affjax
+    - affjax-web
+    - arrays
+    - console
+    - effect
+    - either
+    - hylograph-graph-json
+    - hylograph-layout
+    - hylograph-selection
+    - hylograph-simulation
+    - prelude
+    - refs
+  bundle:
+    module: Example.Main
+    outfile: app.js
+    platform: browser

@@ -1,0 +1,26 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>hylograph-graph-json — worked example</title>
+<style>
+  :root { color-scheme: light; }
+  body {
+    margin: 0; padding: 3rem 2rem;
+    font: 15px/1.55 Inter, "Helvetica Neue", system-ui, sans-serif;
+    color: #26261f; background: #faf9f5;
+  }
+  main { max-width: 900px; margin: 0 auto; }
+  h1 { font-size: 1.05rem; font-weight: 600; letter-spacing: .02em; margin: 0 0 .4rem; }
+  p  { margin: 0 0 2rem; color: #63635c; max-width: 58ch; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .92em; }
+  svg { display: block; width: 100%; height: auto; background: #fff; border: 1px solid #e6e4dc; }
+</style>
+<main>
+  <h1>hylograph-graph-json — worked example</h1>
+  <p>
+    <code>graph.json</code> fetched, decoded with <code>parseGraph</code>,
+    adapted with <code>toSimIn</code>, and rendered through the force
+    simulation. Edit <code>graph.json</code> and reload.
+  </p>
+  <svg id="chart" viewBox="0 0 900 620" preserveAspectRatio="xMidYMid meet"></svg>
+</main>
+<script type="module" src="./app.js"></script>

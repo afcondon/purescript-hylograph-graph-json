@@ -1,0 +1,20 @@
+{
+  "directed": true,
+  "metadata": {
+    "generator": "hylograph-graph-json/examples",
+    "description": "Canonical shape. Producers targeting this format should diff their output against this file."
+  },
+  "nodes": [
+    { "id": "prelude", "label": "Prelude" },
+    { "id": "arrays", "label": "Data.Array", "attributes": { "layer": "core", "declarations": 142 } },
+    { "id": "maybe", "label": "Data.Maybe", "attributes": { "layer": "core" } },
+    { "id": "graph", "label": "Data.Graph", "attributes": { "layer": "structure" } },
+    { "id": "orphan", "label": "Unreferenced.Module" }
+  ],
+  "links": [
+    { "source": "arrays", "target": "prelude", "weight": 1.0, "relation": "depends-on" },
+    { "source": "maybe", "target": "prelude", "weight": 1.0, "relation": "depends-on" },
+    { "source": "graph", "target": "arrays", "weight": 2.5, "relation": "depends-on" },
+    { "source": "graph", "target": "maybe", "weight": 1.0, "relation": "depends-on" }
+  ]
+}

@@ -1,0 +1,19 @@
+package:
+  name: hylograph-graph-json-cli
+  description: Conformance checker for the Hylograph graph JSON format — reports whether a document decodes and what is questionable about it
+  dependencies:
+    - argonaut-core
+    - arrays
+    - console
+    - effect
+    - either
+    - hylograph-graph-json
+    - node-buffer
+    - node-fs
+    - node-process
+    - prelude
+    - strings
+  bundle:
+    module: Check.Main
+    outfile: graph-json-check.js
+    platform: node

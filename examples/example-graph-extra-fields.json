@@ -1,0 +1,11 @@
+{
+  "nodes": [
+    { "id": "a", "group": 1, "size": 12.5 },
+    { "id": "b", "group": 2, "attributes": { "note": "declared attributes survive" } },
+    { "id": "c", "meta": { "label": "nested payloads survive too", "tags": ["x"] } }
+  ],
+  "links": [
+    { "source": "a", "target": "b", "kind": "data" },
+    { "source": "b", "target": "c", "weight": 3.0, "kind": "temporal" }
+  ]
+}
