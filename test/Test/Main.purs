@@ -32,6 +32,7 @@ main = do
   canonical <- loadGraph "examples/example-graph.json"
   jgf <- loadGraph "examples/example-graph-jgf.json"
   extra <- loadGraph "examples/example-graph-extra-fields.json"
+  networkx <- loadGraph "examples/example-graph-networkx.json"
 
   testRoundTrip canonical
   testAttributesAreObjects canonical
@@ -39,6 +40,7 @@ main = do
   testWeightDefault jgf
   testSeparableCodecs canonical
   testJgfTolerance canonical jgf
+  testNetworkxTolerance canonical networkx
   testUnknownKeysAbsorbed extra
   testLinkResolution canonical
   testValidation
@@ -230,6 +232,39 @@ testJgfTolerance canonical jgf = do
   assertTrue' "spec-shaped JGF `metadata` lands in attributes"
     (Array.any (\n -> Object.member "layer" n.attributes) jgf.nodes)
   log "JGF tolerance: ok"
+
+-- | The networkx-shaped file carries the same graph again, and exists
+-- | because `node_link_data()` is the de facto interchange shape in Python
+-- | and it collides with JGF over the meaning of one key.
+-- |
+-- | JGF uses top-level `graph` as the *wrapper*; networkx uses it as the
+-- | graph-level *attribute bag*, and emits it unconditionally — usually
+-- | empty. An unguarded `unwrapGraph` therefore replaces the whole
+-- | document with `{}` and the decode fails on a missing `nodes`, with the
+-- | `nodes` array sitting right there in the file. So `unwrapGraph` only
+-- | unwraps an inner object that actually has `nodes`.
+-- |
+-- | `loadGraph` throws on a decode failure, so this fixture failing to
+-- | parse at all is the regression this guards. The assertions below then
+-- | check it decoded to the *right* graph rather than merely to one.
+testNetworkxTolerance :: GraphJSON -> GraphJSON -> Effect Unit
+testNetworkxTolerance canonical networkx = do
+  assertEqual { actual: ids networkx, expected: ids canonical }
+  assertEqual
+    { actual: Array.length networkx.links, expected: Array.length canonical.links }
+  assertEqual { actual: networkx.directed, expected: canonical.directed }
+  assertTrue' "networkx node labels survive normalisation"
+    (Array.all (\n -> isJust n.label) networkx.nodes)
+  -- networkx writes node attributes flat, so they arrive via absorption
+  -- rather than from a declared `attributes` object.
+  assertTrue' "flat networkx node attributes are absorbed"
+    (Array.any (\n -> Object.member "layer" n.attributes) networkx.nodes)
+  -- networkx puts the weight at the top level, where it is authoritative —
+  -- unlike the JGF example, whose weight arrives inside `metadata`.
+  case Array.find (\l -> l.source == "graph" && l.target == "arrays") networkx.links of
+    Nothing -> throw "expected a graph -> arrays link"
+    Just l -> assertEqual { actual: l.weight, expected: 2.5 }
+  log "networkx tolerance: ok"
 
 -- =============================================================================
 -- Resolution and validation

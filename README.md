@@ -89,7 +89,8 @@ integer keys; it is lossless in the direction that matters.
 `decodeGraph` normalises four divergences before decoding, so a JGF-ish or
 plain-D3 producer works without changes:
 
-1. A top-level `{ "graph": { ... } }` wrapper is unwrapped.
+1. A top-level `{ "graph": { ... } }` wrapper is unwrapped — but only when
+   the inner object carries `nodes`. See below.
 2. `edges` is accepted in place of `links`.
 3. `nodes` as an id-keyed object becomes an array, with each key injected
    as the node's `id`.
@@ -97,8 +98,24 @@ plain-D3 producer works without changes:
    `attributes`** rather than dropped.
 
 `examples/example-graph-jgf.json` exercises the first three;
-`examples/example-graph-extra-fields.json` exercises the fourth. Encoding
-always emits the canonical shape above.
+`examples/example-graph-extra-fields.json` exercises the fourth;
+`examples/example-graph-networkx.json` exercises the guard on the first.
+Encoding always emits the canonical shape above.
+
+**Why rule 1 is guarded.** Two formats use `graph` for different things.
+JGF means the wrapper. networkx's `node_link_data()` — the de facto
+interchange shape in Python — means the graph-level *attribute bag*, and
+emits it unconditionally, almost always empty:
+
+```json
+{ "directed": true, "multigraph": false, "graph": {},
+  "nodes": [ ... ], "edges": [ ... ] }
+```
+
+Unwrapping that leaves `{}`, and the decode fails on a missing `nodes`
+while the `nodes` array is sitting right there in the file. A genuine JGF
+wrapper always carries `nodes`, so requiring it costs nothing and makes
+every networkx document work as-is.
 
 Rule 4 matters more than it looks. A record codec silently ignores fields
 it does not know about, so `{ "id": "a", "group": 1 }` — far and away the
