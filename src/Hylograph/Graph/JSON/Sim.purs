@@ -69,10 +69,12 @@ import Hylograph.Graph.JSON (GraphJSON, LinkJSON)
 -- | `label` falls back to `key` when the input omits it, so text marks
 -- | always have something to render.
 -- |
--- | Beware the neighbouring `Hylograph.ForceEngine.Types.SimNode`: it is a
--- | *different* type for the direct force-function path, with `index`
--- | instead of `id` and no `fx`/`fy`. It is not what the managed
--- | simulation consumes.
+-- | Historical note: `Hylograph.ForceEngine.Types` used to export a
+-- | `SimNode` with `index` instead of `id` and no `fx`/`fy`. It had the
+-- | better name and the more obvious location, but it was dead code and
+-- | could not be fed to `setNodes` at all — this adapter was written
+-- | against it by mistake and passed its whole test suite before the
+-- | worked example caught it. Removed in hylograph-simulation 0.6.0.
 type DefaultNode = SimulationNode (key :: String, label :: String)
 
 -- | A pre-swizzle link, addressed by integer index, carrying the weight
