@@ -30,10 +30,20 @@ import Hylograph.Graph.JSON (GraphJSON, parseGraph)
 import Hylograph.Graph.JSON.Sim (DefaultLink, DefaultNode, SimGraph, toSimIn)
 import Hylograph.HATS (Tree, elem, forEach, staticNum, staticStr, thunkedNum)
 import Hylograph.HATS.InterpreterTick (rerender)
--- NOTE: `ElementType` is reachable only through an `.Internal.` module —
--- `Hylograph.HATS` does not re-export it, so every consumer of HATS is
--- forced to reach inside. Recorded as a defect against hylograph-selection;
--- it should be re-exported from `Hylograph.HATS`.
+-- NOTE: this import should be deleted, and `ElementType` taken from
+-- `Hylograph.HATS` above instead. It cannot be yet.
+--
+-- hylograph-selection 0.5.2 moved `ElementType` to the public
+-- `Hylograph.Element.Types` and re-exported it from `Hylograph.HATS`,
+-- precisely so no consumer has to reach into `.Internal.`. But package
+-- sets pin versions and override dependency ranges, and no published set
+-- yet carries 0.5.2 — the newest, 80.0.0, still pins 0.5.1. So this
+-- resolves to a version without the re-export.
+--
+-- Deliberately not worked around with an `extraPackages` override: that
+-- would trade a visible two-line comment for an invisible obligation to
+-- remember to remove it later. Delete this import when a package set
+-- carrying hylograph-selection >= 0.5.2 lands.
 import Hylograph.Internal.Element.Types (ElementType(..))
 
 width :: Number
