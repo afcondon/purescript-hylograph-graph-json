@@ -373,11 +373,29 @@ normaliseJson = normaliseStructure >>> absorbUnknownKeys
 normaliseStructure :: Json -> Json
 normaliseStructure = unwrapGraph >>> renameEdges >>> arrayifyNodes >>> renameMetadata
 
+-- | Unwrap a JGF `{ "graph": { ... } }` wrapper.
+-- |
+-- | Guarded on the inner object carrying `nodes`, because two formats use
+-- | this key for different things. JGF means the wrapper; networkx's
+-- | `node_link_data()` means the graph-level *attribute bag*, and emits it
+-- | unconditionally — almost always as `{}`:
+-- |
+-- | ```json
+-- | { "directed": true, "multigraph": false, "graph": {},
+-- |   "nodes": [ ... ], "edges": [ ... ] }
+-- | ```
+-- |
+-- | Unwrapping that replaces the whole document with `{}`, and the decode
+-- | then fails on a missing `nodes` while the `nodes` array is sitting
+-- | right there in the file. Since a genuine JGF wrapper always carries
+-- | `nodes`, the guard only ever widens what is accepted: on any document
+-- | that decoded before, both versions agree.
 unwrapGraph :: Json -> Json
 unwrapGraph json = fromMaybe json do
   obj <- J.toObject json
   inner <- Object.lookup "graph" obj
-  _ <- J.toObject inner
+  innerObj <- J.toObject inner
+  _ <- Object.lookup "nodes" innerObj
   pure inner
 
 renameEdges :: Json -> Json
