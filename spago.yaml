@@ -5,7 +5,8 @@ workspace:
 
 package:
   name: hylograph-graph-json
-  description: Canonical JSON ingestion contract for Hylograph graphs — one published wire format, thin adapters onto the graph and simulation types
+  description: Canonical JSON ingestion contract for Hylograph graphs — one
+    published wire format, thin adapters onto the graph and simulation types
   publish:
     version: 0.1.0
     license: MIT
@@ -13,6 +14,8 @@ package:
       githubOwner: afcondon
       githubRepo: purescript-hylograph-graph-json
   dependencies:
+    - bifunctors
+    - profunctor
     - argonaut-core: ">=7.0.0 <8.0.0"
     - arrays: ">=7.3.0 <8.0.0"
     - codec: ">=6.1.0 <7.0.0"
