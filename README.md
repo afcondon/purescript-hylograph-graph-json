@@ -24,11 +24,20 @@ Three things here are for you, in this order:
 
 Everything else in this README is for PureScript consumers.
 
-> **Status.** Not yet published to the PureScript registry. The format is
-> settled enough to emit against; the intent is to publish once a real
-> emitter has exercised it, so that the first published version means
-> something. If something here is awkward to produce, now is exactly the
-> time to say so.
+> **Status.** Published to the PureScript registry as
+> `hylograph-graph-json`. Until a package set carries it, take it through
+> `extraPackages` in your workspace `spago.yaml`:
+>
+> ```yaml
+> workspace:
+>   extraPackages:
+>     hylograph-graph-json: "0.2.0"
+> ```
+>
+> The format is settled enough to emit against. If something here is
+> awkward to produce, say so. 0.2.0 changed the PureScript API; on the
+> wire, more documents decode, and an absent `directed` now means
+> "unstated" rather than "directed": see `CHANGELOG.md`.
 
 ## The shape
 
@@ -57,16 +66,24 @@ round-trips it on every build. Diff your output against that file.
 | `nodes[].attributes` | no | `{}` | Free-form JSON object. |
 | `links` | no | `[]` | Array. |
 | `links[].source`, `.target` | yes | — | Node **ids**, not indices. |
-| `links[].weight` | no | `1.0` | Total field, not a `Maybe` — see below. |
+| `links[].weight` | no | `1.0` | Total field, not a `Maybe` — see below. D3's `value` is read as `weight` when `weight` is absent. |
 | `links[].relation` | no | absent | Edge-kind label. |
 | `links[].attributes` | no | `{}` | Free-form JSON object. |
-| `directed` | no | `true` | Follows the JGF default. |
-| `metadata` | no | `{}` | Free-form JSON object. |
+| `directed` | no | unstated | `true` is `Directed`, `false` is `Undirected`, absent is `Unstated` — what a plain D3 file says. Encoding omits it only when unstated. The adapters honour it: see [Direction](#direction). |
+| `metadata` | no | `{}` | Free-form JSON object. Unrecognised top-level keys are kept here. |
 
 Absent optional fields decode to their defaults; defaults are omitted again
-on encode rather than written back out. An explicit `null` is a decode
-error, not a synonym for absent — this is a contract, and `null` almost
-always means a producer bug.
+on encode rather than written back out. (`directed` has no default: absent
+decodes to `Unstated`, which is omitted again, and a stated direction is
+always written.)
+
+**Omit a key; never write `null`.** An explicit `null` in `label`,
+`weight`, `relation`, `source`, `target`, `id`, or the top-level `nodes`,
+`links`, `directed` or `metadata` is a decode error, not a synonym for
+absent — this is a contract, and `null` almost always means a producer
+bug. The error says which field and that the key should be omitted. (One
+historical exception: a node's or link's `"attributes": null` has always
+been read as no attributes, and still is.)
 
 `weight` is the exception to the omit-defaults rule: it decodes as a total
 `Number` (defaulting to `1.0`) and is always emitted. Consumers doing
@@ -86,41 +103,97 @@ integer keys; it is lossless in the direction that matters.
 
 ### What is accepted but not emitted
 
-`decodeGraph` normalises four divergences before decoding, so a JGF-ish or
-plain-D3 producer works without changes:
+`decodeGraph` normalises six divergences before decoding, so most JGF-ish
+and D3 documents decode without changes:
 
-1. A top-level `{ "graph": { ... } }` wrapper is unwrapped.
+1. A top-level `{ "graph": { ... } }` wrapper is unwrapped — when the top
+   level has no `nodes` of its own. Anything beside the wrapper is refused,
+   since unwrapping would discard it, except a `metadata` that is empty or
+   the same as the inside's, and a `directed` the inside does not
+   contradict: when the inside has no `directed`, the outside's is carried
+   in. When the top level *does* have `nodes`
+   (NetworkX's `node_link_data` shape, where `graph` holds graph
+   attributes), the `graph` object's keys are folded into `metadata`
+   instead, a declared `metadata` key winning on a clash. `nodes` both
+   inside and outside is refused as ambiguous.
 2. `edges` is accepted in place of `links`.
 3. `nodes` as an id-keyed object becomes an array, with each key injected
    as the node's `id`.
-4. **Unrecognised keys on a node or link are folded into that item's
-   `attributes`** rather than dropped.
+4. A node's or link's JGF `metadata` is read as its `attributes`.
+5. **A link's numeric `value` (D3's convention) is read as its `weight`**
+   when the link has no `weight`. When it has both, `weight` wins and
+   `value` is kept in `attributes`. A `value` that is not a number is not
+   a weight, and is kept in `attributes`.
+6. **Unrecognised keys are kept rather than dropped**: on a node or link
+   they are folded into that item's `attributes`, at the top level into
+   the graph's `metadata`.
 
-`examples/example-graph-jgf.json` exercises the first three;
-`examples/example-graph-extra-fields.json` exercises the fourth. Encoding
-always emits the canonical shape above.
+`examples/example-graph-jgf.json` exercises 1 to 4;
+`examples/example-graph-extra-fields.json` exercises 6. Encoding always
+emits the canonical shape above.
 
-Rule 4 matters more than it looks. A record codec silently ignores fields
+**A plain D3 file decodes.** Three things to know before pointing this at
+a file written for D3, such as `miserables.json`:
+
+- D3's link `value` becomes `weight`, so Les Misérables arrives weighted
+  (1 to 31). A node's `group` is kept in `attributes`, where
+  `attribute CA.int "group" node` reads it.
+- `directed` is absent from D3 files, so they decode as **`Unstated`**.
+  `toGraph` accepts them, and `toSimpleGraph` and `toWeightedDigraph` read
+  their links as written, one edge each (see [Direction](#direction)). If
+  you know the links are undirected and want the reverse edges too (for
+  components or bridges), say `"directed": false`, or
+  `graph { directed = Undirected }` after decoding. `toDAG` will not
+  take one until its direction is stated: a co-occurrence graph like Les
+  Misérables is not a DAG just because its links happen to be listed
+  without a cycle.
+- d3 v3 files that address links by array index (`"source": 0`) and name
+  nodes by `name` are refused, with an error that says so. Links address
+  nodes by id.
+
+Rule 6 matters more than it looks. A record codec silently ignores fields
 it does not know about, so `{ "id": "a", "group": 1 }` — far and away the
 most common node shape in the wild — would otherwise decode to a node with
-no `group` and no complaint. Quiet data loss is the failure mode this
-package exists to prevent, so foreign fields are preserved where the format
-says such fields live. A declared `attributes` object wins over an absorbed
-key of the same name.
+no `group` and no complaint, and a top-level typo such as `directd` would
+vanish. Quiet data loss is the failure mode this package exists to
+prevent, so foreign fields are preserved where the format says such fields
+live, and `Diagnostics.report` names every one (`absorbedGraphKeys`,
+`absorbedNodeKeys`, `absorbedLinkKeys`). A declared `attributes` or
+`metadata` entry wins over an absorbed key of the same name.
 
 This is deliberately not byte-round-tripping: flat input re-encodes in
 nested form. The *value* survives, which is the property that matters.
 
-### Structured errors
+### When a document is refused
 
-`parseGraph` and `decodeGraph` return `Either String` because that is what
-the common case wants. No structure is lost — `decodeGraph` is exactly
-`CA.decode graphCodec <<< normaliseJson` with the error rendered, and both
-halves are exported. When you want the `JsonDecodeError` itself, compose
-them:
+`parseGraph` and `decodeGraph` fail with a `DecodeFailure`, a value rather
+than a string, so a program can tell the kinds of failure apart:
+
+| Constructor | Meaning |
+|---|---|
+| `NotJson message` | The text is not JSON (only from `parseGraph` and `diagnose`). |
+| `SeveralGraphs` | A JGF `graphs` array: select one graph and decode that. |
+| `NodesInsideAndOutside` | `nodes` at the top level and inside a `graph` wrapper. |
+| `BesideWrapper keys` | A `graph` wrapper with keys beside it that unwrapping would lose. |
+| `Malformed { explanation, detail }` | The codec refused the document. `detail` is the codec's `JsonDecodeError`, with its path; `explanation` is a `Maybe Explanation`. |
+
+An `Explanation` names a common producer mistake and where it is:
+`NullField` (a `null` for an absent field, with its `Location`),
+`NumericNodeId`, `NamedNotIdentified` (d3 v3's `name` with no `id`),
+`IndexAddressedLink` (with the id the index points at, when there is one),
+and `ResolvedNodeObject` (a link d3-force has already resolved into node
+objects).
+
+For a person, `printDecodeFailure` makes a sentence of any failure: the
+explanation first, then the codec's path.
 
 ```purescript
-CA.decode graphCodec (normaliseJson json) :: Either JsonDecodeError GraphJSON
+case parseGraph text of
+  Left failure -> Console.error (printDecodeFailure failure)
+  Right graph -> ...
+
+-- or, for an Either String:
+lmap printDecodeFailure (parseGraph text)
 ```
 
 > **Node order matters.** Simulation node indices derive from the order of
@@ -131,28 +204,72 @@ CA.decode graphCodec (normaliseJson json) :: Either JsonDecodeError GraphJSON
 ## Getting a graph in
 
 ```purescript
-import Hylograph.Graph.JSON (parseGraph)
+import Hylograph.Graph.JSON (parseGraph, printDecodeFailure)
 import Hylograph.Graph.JSON.Sim (toSim)
 
 main = do
   text <- readTextFile UTF8 "graph.json"
   case parseGraph text of
-    Left err -> Console.error err
+    Left failure -> Console.error (printDecodeFailure failure)
     Right graph -> do
       let sim = toSim graph
       Sim.setNodes sim.nodes simulation
       Sim.setLinks sim.links simulation
 ```
 
-That is the whole path. Errors are plain `String`s; you do not need to know
-what a codec is, and nothing above mentions one.
+That is the whole path. You do not need to know what a codec is, and
+nothing above mentions one.
 
-`toSim` gives nodes carrying `id` and `label`, seeded on a phyllotaxis
-spiral (see below), and links already resolved to indices.
+`toSim` gives nodes carrying `key` (the wire id), `label` and `id` (the
+node's **integer index**, which is what the simulation addresses — see
+below), seeded on a phyllotaxis spiral, and links already resolved to
+indices.
 
-**Check `sim.unresolved`.** It holds every link naming a node the input
-never declared. It is deliberately not empty-or-crash: bad references are a
-data problem you should see, not something for a library to guess at.
+**Check `sim.unresolved` and `sim.duplicates`.** `unresolved` holds every
+link naming a node the input never declared; `duplicates` every node id
+declared more than once (each copy is still a node, but links resolve to
+the last). Neither is empty-or-crash: bad references are a data problem
+you should see, not something for a library to guess at.
+
+**Or refuse bad graphs outright.** `Diagnostics.parseGraphChecked` is
+`parseGraph` followed by `validate`, which refuses duplicate node ids and
+dangling links. It fails with a `CheckFailure` — `DoesNotDecode
+DecodeFailure` or `HasDataProblems { duplicateIds, dangling }` — and
+`printCheckFailure` names the first few of each. `decodeGraphChecked` is
+the same for JSON already parsed.
+
+**Reporting and drawing the same document?** `Diagnostics.diagnose text`
+parses and decodes once and returns the `Report`, whose `graph` field is
+the decoded graph.
+
+### Keeping your attributes
+
+`toSim` keeps only the id, label and weight. To carry a node's `group` or
+a link's own attributes into the simulation, build the records yourself
+with `toSimWith`, starting from the builders `toSim` uses:
+
+```purescript
+import Data.Codec.Argonaut as CA
+import Hylograph.Graph.JSON (attribute)
+import Hylograph.Graph.JSON.Sim (Seeding(..), defaultLink, defaultNode, toSimWith)
+
+sim = toSimWith
+  { seeding: CentredIn (viewport 900.0 600.0)
+  , node: \seed -> Record.merge (defaultNode seed)
+      { group: attribute CA.int "group" seed.node }        -- Either String (Maybe Int)
+  , link: \resolved -> Record.merge (defaultLink resolved)
+      { kind: attribute CA.string "kind" resolved.link }    -- Either String (Maybe String)
+  }
+  graph
+```
+
+The node builder gets `{ index, x, y, node }` (the whole `NodeJSON`), the
+link builder `{ source, target, link }` (indices and the whole `LinkJSON`).
+`resolveLinksWith` is the same for links alone.
+
+`attribute codec key item` reads one entry of an `attributes` bag: absent
+is `Right Nothing`, the wrong type is a `Left` naming the key.
+`metadataValue` is the same for the graph's `metadata`.
 
 ## When nodes and links arrive separately
 
@@ -168,23 +285,93 @@ import Hylograph.Graph.JSON (decodeNodes, decodeLinks, fromParts)
 assemble nodesJson linksJson = do
   nodes <- decodeNodes nodesJson
   links <- decodeLinks linksJson
-  pure $ fromParts { directed: true, nodes, links }
+  pure $ fromParts { directed: Directed, nodes, links }
 ```
 
-`fromParts` takes a record rather than positional arguments so `directed`
-cannot be transposed with anything else. The result is an ordinary
+`decodeNodes` and `decodeLinks` apply the same per-item tolerance as
+`decodeGraph` (rules 4 to 6 above), so a node's `group` or a link's `value`
+arrives the same way by either path. `fromParts` takes a record rather
+than positional arguments so `directed` cannot be transposed with anything
+else. The result is an ordinary
 `GraphJSON` — every adapter below works on it unchanged.
 
 ## Adapters
 
 | Function | Target | Module |
 |----------|--------|--------|
-| `toSim` / `toSimIn` | `SimNode` + `RawLink` for the force engine | `.Sim` |
-| `resolveLinks` | id→index resolution, standalone | `.Sim` |
-| `toGraph` | `Data.Graph.Types.Graph` | `.Adapters` |
-| `toWeightedDigraph` | `Data.Graph.Weighted.WeightedDigraph String Number` | `.Adapters` |
-| `toDAG` | `Data.Graph.Weighted.DAG`, failing on cycles | `.Adapters` |
-| `duplicateNodeIds`, `danglingLinks` | validation | `.Adapters` |
+| `toSim` / `toSimIn` / `toSimAround` | `SimulationNode` + `Link` for the force engine | `.Sim` |
+| `toSimWith` | the same, with node and link records you build | `.Sim` |
+| `resolveLinks` / `resolveLinksWith` | id→index resolution, standalone | `.Sim` |
+| `toGraph` | `Data.Graph.Types.Graph`; refuses `Directed`, accepts `Undirected` and `Unstated` | `.Adapters` |
+| `toWeightedDigraph` | `Data.Graph.Weighted.WeightedDigraph String Number`; reverse edges only for `Undirected` | `.Adapters` |
+| `directedGraph` | `DirectedGraph`, the witness `toDAG` takes; accepts only `Directed` | `.Adapters` |
+| `toDAG` | `Data.Graph.Weighted.DAG` from a `DirectedGraph`; refuses a cycle | `.Adapters` |
+| `toSimpleGraph` | `Data.Graph.Algorithms.SimpleGraph String`; reverse edges only for `Undirected` | `.Adapters` |
+| `duplicateNodeIds`, `danglingLinks`, `isolatedNodes` | graph queries | `.Adapters` |
+| `validate`, `parseGraphChecked`, `decodeGraphChecked` | refuse duplicates and dangling links | `.Diagnostics` |
+| `report`, `diagnose`, `unrecognisedKeys`, `fieldHints` | what a document glossed over | `.Diagnostics` |
+| `attribute`, `metadataValue` | typed reads from the attribute bags | root |
+
+### Direction
+
+`directed` decodes to a `Direction`: `Directed` for `true`, `Undirected`
+for `false`, and `Unstated` when the key is absent, as it is in every
+plain D3 file. It is three-valued rather than a `Boolean` with a default
+because a document that says nothing has not said "directed", and a
+default either way would have the adapters act on a claim the document
+never made. `printDirection` gives `"directed"`, `"undirected"` or
+`"unstated"`.
+
+Every adapter honours a stated direction: it represents it faithfully or
+refuses it. For `Unstated` there is one rule — **never act on a claim the
+document did not make** — so no adapter adds reverse edges for an unstated
+document (it did not say they exist), `toGraph` does not refuse one (it did
+not say it is directed), and `directedGraph`, the only way into `toDAG`,
+does refuse one (it did not say its links run one way).
+
+| Adapter | `Directed` | `Undirected` | `Unstated` |
+|---------|------------|--------------|------------|
+| `toGraph` | refused (`DirectedDocument`) | converts | converts |
+| `toWeightedDigraph` | one edge per link | each link both ways | one edge per link |
+| `toSimpleGraph` | one edge per link | each link both ways | one edge per link |
+| `directedGraph` (then `toDAG`) | accepted, then checked for cycles | refused (`UndirectedDocument`) | refused (`UnstatedDirection`) |
+| `toSim` and friends | not consulted | not consulted | not consulted |
+
+- `toGraph` refuses `Directed` with `DirectedDocument` (`GraphRefusal`,
+  printed by `printGraphRefusal`). `Data.Graph.Types.Graph` is undirected
+  by construction: `mkGraph` records every edge both ways, `updateWeight`
+  updates both, and the pathfinding over it walks either way. There is no
+  directed constructor to build instead, so converting a directed document
+  would silently let paths run against its links. An unstated direction is
+  not one `Graph` can lose, so `Unstated` converts.
+- `toDAG` requires a direction **by type**: it takes a `DirectedGraph`,
+  not a `GraphJSON`, and `directedGraph :: GraphJSON -> Either
+  DirectionRefusal DirectedGraph` is the only way to make one (the
+  constructor is not exported; `fromDirectedGraph` gives the document
+  back). `directedGraph` accepts `Directed` and refuses `Undirected` with
+  `UndirectedDocument`, since an undirected graph has no acyclic reading,
+  and `Unstated` with `UnstatedDirection`, since an acyclic reading is a
+  claim about which way the links run that the document has not made:
+  `miserables.json` is undirected co-occurrence, and would otherwise pass
+  as a DAG. `printDirectionRefusal` says how to state the direction.
+  `toDAG :: DirectedGraph -> Either (DAGError String) (DAG String Number)`
+  then checks only for cycles: `CycleDetected cycle`, printed by
+  `printDAGError`. To go from a document in one expression, map both
+  errors to one type, for example
+  `lmap printDirectionRefusal (directedGraph graph) >>= lmap printDAGError <<< toDAG`.
+- `toWeightedDigraph` and `toSimpleGraph` add the reverse of each link
+  only for `Undirected` (a self loop stays one edge). Doubling an unstated
+  document would invent edges it never wrote.
+- `toSim` and friends: direction is irrelevant to the force layout, so it
+  is not consulted; links keep the `source` and `target` they were written
+  with, and an undirected document is not doubled.
+
+To read a document otherwise than it says, say so at the call site:
+`toGraph graph { directed = Undirected }` for a directed one, or
+`toSimpleGraph graph { directed = Undirected }` for a D3 file whose links
+you know are undirected and whose components or bridges you want, or
+`directedGraph graph { directed = Directed }` for one whose links you know
+run from `source` to `target`.
 
 The wire format is a **boundary** contract, not an internal one. Hylograph's
 graph types stay plural and polymorphic on purpose — `WeightedDigraph node
@@ -207,23 +394,27 @@ type DefaultNode = SimulationNode ( key :: String, label :: String )
 array. Use `key` for join keys and `id` for anything the simulation
 addresses.
 
-Beware the similarly-named `Hylograph.ForceEngine.Types.SimNode`: it is a
-*different* type serving the direct force-function path, with `index`
-instead of `id` and no `fx`/`fy`. It is not what the managed simulation
-consumes.
+If you have met `Hylograph.ForceEngine.Types.SimNode` (with `index`
+instead of `id`, and no `fx`/`fy`): it was a different type, could not be
+fed to `setNodes`, and was removed in `hylograph-simulation` 0.6.0.
 
 ### Two things `resolveLinks` exists to stop you reinventing
 
-**Id-to-index resolution.** `RawLink` addresses nodes by `Int` index while
+**Id-to-index resolution.** The simulation's `Link Int` addresses nodes by `Int` index while
 every sane wire format addresses them by string id. Getting the mapping
 wrong raises no error — links silently vanish or point at the wrong nodes.
 `resolveLinks` returns what it could not resolve.
 
 **Initial positions.** D3 seeds unpositioned nodes on a phyllotaxis spiral,
-but only for nodes whose `x`/`y` are absent or `NaN`. `SimNode` is a closed
-record, so those fields cannot be omitted — and seeding every node at the
-origin makes the first tick degenerate. `toSim` lays the nodes out on the
-same spiral using `phyllotaxis` from `hylograph-layout`.
+but only for nodes whose `x`/`y` are absent or `NaN`. `SimulationNode` is a
+closed record, so those fields cannot be omitted — and seeding every node
+at the origin makes the first tick degenerate. `toSim` lays the nodes out
+on a phyllotaxis spiral using `phyllotaxis` from `hylograph-layout`. It is
+not D3's spiral exactly: D3's has a fixed 10px step and is centred on the
+origin, while this one is scaled to fill the viewport and, for `toSim` and
+`toSimIn`, centred on the viewport's centre `(width/2, height/2)`. If your
+centre force sits at the origin, as in D3's own examples, use
+`toSimAround`, which centres the same spiral on `(0, 0)`.
 
 ## Known limitations
 
@@ -234,8 +425,9 @@ same spiral using `phyllotaxis` from `hylograph-layout`.
   takes the node set explicitly. The test suite asserts the current
   behaviour, so if `hylograph-graph` gains `addNode` the failing test is
   the prompt to fix this.
-- **Duplicate node ids resolve to the last occurrence.** Check with
-  `duplicateNodeIds` before doing anything index-based.
+- **Duplicate node ids resolve to the last occurrence.** `toSim` reports
+  them in `duplicates`; check with `duplicateNodeIds` before doing
+  anything else index-based, or decode with `parseGraphChecked`.
 
 ## For contributors: codecs are values here
 
@@ -272,10 +464,12 @@ cd examples/force-graph && python3 -m http.server 8811
 # then open http://localhost:8811/
 ```
 
-Edit `examples/force-graph/graph.json` and reload. The three lines that
-matter are `parseGraph`, `toSimIn`, and the `sim.unresolved` check — put a
-link to an undeclared node in the file and the console tells you, rather
-than the link quietly vanishing.
+Edit `examples/force-graph/graph.json` and reload. The lines that matter
+are `parseGraph`, `toSimIn`, and the `sim.unresolved` and `sim.duplicates`
+checks — put a link to an undeclared node in the file and the console
+tells you, rather than the link quietly vanishing. Each link is drawn as
+wide as the square root of its weight, so a D3 file dropped in (Les
+Misérables, say) shows its `value`s.
 
 ## Checking your output: `graph-json-check`
 
@@ -293,18 +487,23 @@ graph-json-check  broken.json
   nodes       4
   links       3
   directed    yes
+  weighted    yes (2 distinct, 1.0 to 3.0)
 
   problems
-    duplicate node ids      a
+    duplicate node ids (1)  a
     dangling links (1)      a -> ghost
 
   notes
+    unrecognised graph keys directd
     unrecognised link keys  wieght (1)
     isolated nodes          lonely
     self loops              b -> b
 
   FAILED
 ```
+
+`directed` reads `yes`, `no`, or `unstated` for a document with no
+`directed` key (any plain D3 file).
 
 Exit code is 0 when the document decodes with no data problems, 1 when it
 does not decode or has dangling links or duplicate node ids — so it drops
@@ -321,9 +520,20 @@ Nothing else in the pipeline will ever mention that key.
 Notes are reported, never failed: `group` on a node is a legitimate
 extension, and only you can say which of the two you meant.
 
+`weighted` says whether the weights say anything: `no (every link 1.0)`
+for a file whose weights all took the default, which is worth seeing when
+the producer meant otherwise. `unrecognised graph keys` lists top-level
+keys the format kept in `metadata` rather than read. A `hints` section
+appears when it has something to say: absorbed keys that look like a field
+the item does not set — `name` for a node's `label`, a `weight` declared
+inside `attributes` — with a sentence on each (`Report.fieldHints`,
+`printFieldHint`).
+
 For programmatic use — gating CI on structure rather than parsing this
-output — call `Hylograph.Graph.JSON.Diagnostics.report` and `hasProblems`
-directly. The CLI is only a renderer over them.
+output — call `Hylograph.Graph.JSON.Diagnostics.diagnose` (or `report`)
+and `hasProblems` directly, or `validate`. The CLI is only a renderer over
+the `Report`; its problems section is `printProblems`, the same text
+`printCheckFailure` gives for a graph `validate` refuses.
 
 ## Development
 

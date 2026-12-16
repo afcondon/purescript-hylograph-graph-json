@@ -5,8 +5,9 @@
 -- | stated job.
 -- |
 -- | Nothing here mentions a codec, a `JsonDecodeError`, or an open row.
--- | The three interesting lines are `parseGraph`, `toSimIn`, and the
--- | `sim.unresolved` check.
+-- | The interesting lines are `parseGraph`, `toSimIn`, and the
+-- | `sim.unresolved` and `sim.duplicates` checks. Each link's width
+-- | follows its weight, so a D3 file's `value` shows up as well.
 module Example.Main where
 
 import Prelude
@@ -17,6 +18,7 @@ import Data.Array as Array
 import Data.Either (Either(..))
 import Data.Map as Map
 import Data.Maybe (Maybe(..))
+import Data.Number (sqrt)
 import Data.Tuple.Nested ((/\))
 import DataViz.Layout.Pattern.Types (viewport)
 import Effect (Effect)
@@ -26,25 +28,10 @@ import Effect.Console as Console
 import Effect.Ref as Ref
 import Hylograph.ForceEngine.Simulation as Sim
 import Hylograph.ForceEngine.Types (ForceSpec(..), defaultCenter, defaultCollide, defaultLink, defaultManyBody)
-import Hylograph.Graph.JSON (GraphJSON, parseGraph)
+import Hylograph.Graph.JSON (GraphJSON, parseGraph, printDecodeFailure, printDirection)
 import Hylograph.Graph.JSON.Sim (DefaultLink, DefaultNode, SimGraph, toSimIn)
-import Hylograph.HATS (Tree, elem, forEach, staticNum, staticStr, thunkedNum)
+import Hylograph.HATS (ElementType(..), Tree, elem, forEach, staticNum, staticStr, thunkedNum)
 import Hylograph.HATS.InterpreterTick (rerender)
--- NOTE: this import should be deleted, and `ElementType` taken from
--- `Hylograph.HATS` above instead. It cannot be yet.
---
--- hylograph-selection 0.5.2 moved `ElementType` to the public
--- `Hylograph.Element.Types` and re-exported it from `Hylograph.HATS`,
--- precisely so no consumer has to reach into `.Internal.`. But package
--- sets pin versions and override dependency ranges, and no published set
--- yet carries 0.5.2 — the newest, 80.0.0, still pins 0.5.1. So this
--- resolves to a version without the re-export.
---
--- Deliberately not worked around with an `extraPackages` override: that
--- would trade a visible two-line comment for an invisible obligation to
--- remember to remove it later. Delete this import when a package set
--- carrying hylograph-selection >= 0.5.2 lands.
-import Hylograph.Internal.Element.Types (ElementType(..))
 
 width :: Number
 width = 900.0
@@ -58,8 +45,8 @@ main = launchAff_ do
   liftEffect case response of
     Left err -> report ("could not fetch graph.json: " <> AX.printError err)
     Right { body } -> case parseGraph body of
-      -- A plain String. No codec vocabulary reaches this far.
-      Left err -> report err
+      -- A structured failure; `printDecodeFailure` makes it a sentence.
+      Left failure -> report (printDecodeFailure failure)
       Right graph -> draw graph
 
 -- | Everything from a decoded graph to a running simulation.
@@ -70,11 +57,21 @@ draw graph = do
   -- simulation addresses nodes by.
   let sim = toSimIn (viewport width height) graph
 
+  -- Direction does not change a force layout, so this only says what the
+  -- document said: a D3 file, with no `directed` key, is "unstated".
+  Console.info $ show (Array.length graph.nodes) <> " nodes, "
+    <> show (Array.length graph.links) <> " links, direction "
+    <> printDirection graph.directed
+
   -- Unresolved links are a data problem, and silence would be the wrong
   -- default. This is the one thing an example should not skip.
   unless (Array.null sim.unresolved) do
     Console.warn $ show (Array.length sim.unresolved)
       <> " link(s) reference nodes that were never declared; they are not drawn"
+  -- A node declared twice is drawn twice, and only the last copy is linked.
+  unless (Array.null sim.duplicates) do
+    Console.warn $ "node ids declared more than once (only the last copy is linked): "
+      <> show sim.duplicates
 
   s <- Sim.create Sim.defaultConfig
   Sim.setNodes sim.nodes s
@@ -125,7 +122,8 @@ linksTree nodes links =
           , thunkedNum "x2" to.x
           , thunkedNum "y2" to.y
           , staticStr "stroke" "#b8b8b0"
-          , staticNum "stroke-width" 1.5
+          -- Square root, so a weight-31 link is not drawn 31 times as wide.
+          , staticNum "stroke-width" (0.5 + sqrt link.weight)
           ] []
       _, _ -> elem Line [] []
   where

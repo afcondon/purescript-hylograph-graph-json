@@ -3,7 +3,7 @@
     "directed": true,
     "metadata": {
       "generator": "hylograph-graph-json/examples",
-      "description": "The same graph in JSON-Graph-Format shape: wrapped in `graph`, nodes keyed by id, `edges` rather than `links`, and per-item custom data under `metadata` rather than `attributes`. decodeGraph normalises all four away."
+      "description": "The same graph as example-graph.json in JSON-Graph-Format shape: wrapped in `graph`, nodes keyed by id, `edges` rather than `links`, and per-item custom data under `metadata` rather than `attributes`. decodeGraph normalises all four away. Weights are a field of the edge itself, as in the canonical file, not custom data: a weight inside `metadata` would be kept there and not read as the weight."
     },
     "nodes": {
       "prelude": { "label": "Prelude" },
@@ -15,7 +15,7 @@
     "edges": [
       { "source": "arrays", "target": "prelude", "relation": "depends-on" },
       { "source": "maybe", "target": "prelude", "relation": "depends-on" },
-      { "source": "graph", "target": "arrays", "metadata": { "weight": 2.5 }, "relation": "depends-on" },
+      { "source": "graph", "target": "arrays", "weight": 2.5, "relation": "depends-on" },
       { "source": "graph", "target": "maybe", "relation": "depends-on" }
     ]
   }
