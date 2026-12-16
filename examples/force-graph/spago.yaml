@@ -13,8 +13,11 @@ package:
     - hylograph-layout
     - hylograph-selection
     - hylograph-simulation
+    - maybe
+    - ordered-collections
     - prelude
     - refs
+    - tuples
   bundle:
     module: Example.Main
     outfile: app.js

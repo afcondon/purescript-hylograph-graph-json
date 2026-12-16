@@ -56,6 +56,7 @@
             "assert",
             "console",
             "effect",
+            "exceptions",
             "node-buffer",
             "node-fs"
           ]
@@ -70,7 +71,10 @@
             "console",
             "effect",
             "either",
+            "exceptions",
+            "foldable-traversable",
             "hylograph-graph-json",
+            "maybe",
             "node-buffer",
             "node-fs",
             "node-process",
@@ -97,8 +101,11 @@
             "hylograph-layout",
             "hylograph-selection",
             "hylograph-simulation",
+            "maybe",
+            "ordered-collections",
             "prelude",
-            "refs"
+            "refs",
+            "tuples"
           ]
         },
         "test": {

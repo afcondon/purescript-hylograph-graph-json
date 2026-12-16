@@ -18,7 +18,6 @@ package:
     - profunctor
     - argonaut-core: ">=7.0.0 <8.0.0"
     - arrays: ">=7.3.0 <8.0.0"
-    - codec: ">=6.1.0 <7.0.0"
     - codec-argonaut: ">=10.0.0 <11.0.0"
     - either: ">=6.1.0 <7.0.0"
     - foldable-traversable: ">=6.0.0 <7.0.0"
@@ -37,5 +36,6 @@ package:
       - assert
       - console
       - effect
+      - exceptions
       - node-buffer
       - node-fs
