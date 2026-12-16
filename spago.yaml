@@ -1,7 +1,13 @@
 workspace:
   packageSet:
     registry: 80.8.0
-  extraPackages: {}
+  extraPackages:
+    hylograph-graph: "0.3.2"
+    hylograph-layout: "0.7.0"
+    hylograph-simulation: "2.0.3"
+    hylograph-forces: "0.2.0"
+    hylograph-selection: "0.8.0"
+    hylograph-transitions: "0.1.1"
 
 package:
   name: hylograph-graph-json
@@ -23,8 +29,8 @@ package:
     - foldable-traversable: ">=6.0.0 <7.0.0"
     - foreign-object: ">=4.1.0 <5.0.0"
     - hylograph-graph: ">=0.3.0 <0.4.0"
-    - hylograph-layout: ">=0.3.0 <0.4.0"
-    - hylograph-simulation: ">=0.5.0 <0.7.0"
+    - hylograph-layout: ">=0.3.0 <0.8.0"
+    - hylograph-simulation: ">=0.5.0 <3.0.0"
     - maybe: ">=6.0.0 <7.0.0"
     - nullable: ">=6.0.0 <7.0.0"
     - ordered-collections: ">=3.2.0 <4.0.0"
