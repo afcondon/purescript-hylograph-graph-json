@@ -1,7 +1,9 @@
 workspace:
   packageSet:
     registry: 87.4.0
-  extraPackages: {}
+  extraPackages:
+    hylograph-simulation: "3.0.0"
+    hylograph-selection: "2.0.0"
 
 package:
   name: hylograph-graph-json
