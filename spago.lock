@@ -33,7 +33,7 @@
               "hylograph-layout": ">=0.1.0 <0.8.0"
             },
             {
-              "hylograph-simulation": ">=0.1.0 <3.0.0"
+              "hylograph-simulation": ">=0.1.0 <4.0.0"
             },
             {
               "integers": ">=6.0.0 <7.0.0"

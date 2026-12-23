@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+Admits hylograph-simulation 3.0.0: the range is now `>=0.1.0 <4.0.0`. The
+source is unchanged; it compiles against simulation 2.0.3 and 3.0.0 alike.
+
 ## 0.2.0
 
 A breaking release, made before the package was announced and while
