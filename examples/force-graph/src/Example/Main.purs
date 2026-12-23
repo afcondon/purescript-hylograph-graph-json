@@ -113,7 +113,7 @@ tick state = do
 -- | endpoints back up. `Sim.setLinks` and this share the same indices.
 linksTree :: Array DefaultNode -> Array DefaultLink -> Tree
 linksTree nodes links =
-  forEach "links" Line links (\l -> show l.source <> "-" <> show l.target) \link ->
+  forEach "links" links (\l -> show l.source <> "-" <> show l.target) \link ->
     case Map.lookup link.source byIndex, Map.lookup link.target byIndex of
       Just from, Just to ->
         elem Line
@@ -134,7 +134,7 @@ linksTree nodes links =
 -- | across ticks.
 nodesTree :: Array DefaultNode -> Tree
 nodesTree nodes =
-  forEach "nodes" Circle nodes _.key \node ->
+  forEach "nodes" nodes _.key \node ->
     elem Circle
       [ thunkedNum "cx" node.x
       , thunkedNum "cy" node.y
@@ -146,7 +146,7 @@ nodesTree nodes =
 
 labelsTree :: Array DefaultNode -> Tree
 labelsTree nodes =
-  forEach "labels" Text nodes _.key \node ->
+  forEach "labels" nodes _.key \node ->
     elem Text
       [ thunkedNum "x" node.x
       , thunkedNum "y" (node.y - 15.0)
