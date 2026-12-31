@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **`Hylograph.Graph.JSON.Read`**: a graph read from a file together with
+  what the file wrote for each link's weight (`AsRead`), so a consumer
+  can tell a link that states no weight from one that states 1, and can
+  read the digits as written instead of the double they became.
+  `fromJson` and `fromJsonValue` fail exactly where `parseGraph` and
+  `decodeGraph` do; `statedWeights` gives the weights alone.
+- **`fromCsv`**: a reader for a list of links, one to a line (source,
+  target, optional value, further columns kept as attributes), with
+  quoted fields, an optional header, and semicolons or tabs where there
+  are no commas. It refuses only text that is not a list of links
+  (`CsvFailure`); it judges nothing about the graph.
+- Dependency: `numbers`.
+
+Nothing existing changed.
+
 ## 0.2.1
 
 Admits hylograph-simulation 3.0.0: the range is now `>=0.1.0 <4.0.0`. The

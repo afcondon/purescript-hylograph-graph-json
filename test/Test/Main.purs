@@ -31,6 +31,7 @@ import Data.Graph.Weighted.DAG (DAGError(..))
 import Hylograph.Graph.JSON (DecodeFailure(..), Direction(..), Endpoint(..), Explanation(..), GraphJSON, Location(..), attribute, decodeGraph, decodeLinks, decodeNodes, defaultWeight, encodeGraph, fromParts, metadataValue, parseGraph, printDecodeFailure, printDirection)
 import Hylograph.Graph.JSON.Adapters (DirectionRefusal(..), GraphRefusal(..), danglingLinks, directedGraph, duplicateNodeIds, fromDirectedGraph, isolatedNodes, printDAGError, printDirectionRefusal, printGraphRefusal, toDAG, toGraph, toSimpleGraph, toWeightedDigraph)
 import Hylograph.Graph.JSON.Diagnostics (CheckFailure(..), Collection(..), Placement(..), decodeGraphChecked, diagnose, fieldHints, hasProblems, parseGraphChecked, printCheckFailure, printFieldHint, printProblems, report, unrecognisedKeys, validate)
+import Hylograph.Graph.JSON.Read (CsvFailure(..), fromCsv, fromJson, printCsvFailure)
 import Hylograph.Graph.JSON.Sim (Seeding(..), defaultLink, defaultNode, resolveLinks, resolveLinksWith, toSim, toSimAround, toSimIn, toSimWith)
 import Node.Encoding (Encoding(..))
 import Node.FS.Sync (readTextFile)
@@ -58,6 +59,7 @@ main = do
   testGraphKey
   testErrorMessages
   testFieldHints
+  testRead
   testTopLevelKeys
   testValidate
   testDiagnose
@@ -1014,3 +1016,60 @@ testItemDecodersAbsorb = do
           assertTrue' "decodeLinks agrees with decodeGraph" (links == g.links)
         _, _, _ -> throw "the extra-fields example should decode every way"
   log "item decoders absorb: ok"
+
+-- | Reading with what the file wrote: the graph is the one `parseGraph`
+-- | gives, and beside it each link's weight as written, or that none was.
+testRead :: Effect Unit
+testRead = do
+  log "Read: a graph with what the file wrote for each weight"
+  let
+    json = """{"nodes":[{"id":"a"},{"id":"b"},{"id":"c"}],"edges":[{"source":"a","target":"b","value":0.1},{"source":"b","target":"c"},{"source":"a","target":"c","weight":1}]}"""
+  assertEqual
+    { actual: fromJson json <#> _.weights
+    , expected: Right [ Just "0.1", Nothing, Just "1" ]
+    }
+  assertTrue' "the graph is the one parseGraph gives" ((fromJson json <#> _.graph) == parseGraph json)
+  assertEqual
+    { actual: fromJson json <#> \read -> map _.weight read.graph.links
+    , expected: Right [ 0.1, defaultWeight, 1.0 ]
+    }
+  assertTrue' "text that is not JSON fails as parseGraph does" (isLeft (fromJson "source,target"))
+
+  let
+    csv = "source,target,value,note\nAgricultural 'waste',Bio-conversion,124.729,\n\"Oil, crude\",  Liquid ,0.10,\"said \"\"so\"\"\"\r\nLiquid,Losses\nLiquid,Losses,lots,x\n\n"
+    read = fromCsv csv
+  assertEqual
+    { actual: read <#> \made -> map _.id made.graph.nodes
+    , expected: Right [ "Agricultural 'waste'", "Bio-conversion", "Oil, crude", "Liquid", "Losses" ]
+    }
+  assertEqual
+    { actual: read <#> _.weights
+    , expected: Right [ Just "124.729", Just "0.10", Nothing, Just "lots" ]
+    }
+  assertEqual
+    { actual: read <#> \made -> map _.weight made.graph.links
+    , expected: Right [ 124.729, 0.1, defaultWeight, defaultWeight ]
+    }
+  assertEqual
+    { actual: read <#> \made -> made.graph.links <#> \link -> J.stringify (J.fromObject link.attributes)
+    , expected: Right [ "{}", """{"note":"said \"so\""}""", "{}", """{"note":"x"}""" ]
+    }
+  assertEqual { actual: read <#> _.graph.directed, expected: Right Directed }
+
+  -- no header: the first line is a link; semicolons where there is no comma
+  assertEqual
+    { actual: fromCsv "a;b;3\nb;c;4;extra" <#> \made -> { links: made.graph.links <#> \link -> link.source <> ">" <> link.target, weights: made.weights, last: made.graph.links <#> \link -> J.stringify (J.fromObject link.attributes) }
+    , expected: Right { links: [ "a>b", "b>c" ], weights: [ Just "3", Just "4" ], last: [ "{}", """{"column 4":"extra"}""" ] }
+    }
+  assertEqual { actual: fromCsv "From;To;Value\nx;y;1" <#> \made -> map _.id made.graph.nodes, expected: Right [ "x", "y" ] }
+
+  -- refused only for not being a list of links
+  assertEqual { actual: fromCsv "source,target,value\n" <#> _.weights, expected: Left NoLinks }
+  assertEqual { actual: fromCsv "" <#> _.weights, expected: Left NoLinks }
+  assertEqual { actual: fromCsv "a,b,1\nalone\n" <#> _.weights, expected: Left (NotALink { line: 2 }) }
+  assertEqual { actual: fromCsv "a,b,1\n\n,b,1\n" <#> _.weights, expected: Left (NotALink { line: 3 }) }
+  assertEqual { actual: fromCsv "a,b,1\na,\"b,2\n" <#> _.weights, expected: Left (UnclosedQuote { line: 2 }) }
+  assertTrue' "a failure is a sentence" (String.contains (Pattern "Line 2") (printCsvFailure (NotALink { line: 2 })))
+
+  -- a cycle, a link to itself and a name used twice are read like any other
+  assertEqual { actual: fromCsv "a,b,1\nb,a,1\na,a,1" <#> \made -> Array.length made.graph.links, expected: Right 3 }

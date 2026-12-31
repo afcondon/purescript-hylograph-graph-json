@@ -27,6 +27,7 @@ package:
     - integers: ">=6.0.0 <7.0.0"
     - maybe: ">=6.0.0 <7.0.0"
     - nullable: ">=6.0.0 <7.0.0"
+    - numbers: ">=9.0.0 <10.0.0"
     - ordered-collections: ">=3.2.0 <4.0.0"
     - prelude: ">=6.0.2 <7.0.0"
     - profunctor: ">=6.0.1 <7.0.0"
