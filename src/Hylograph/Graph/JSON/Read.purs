@@ -10,13 +10,15 @@
 -- | than the double they became. `AsRead` keeps both beside the graph,
 -- | and the graph itself is exactly what `parseGraph` would give.
 -- |
--- | Two readers:
+-- | Three readers:
 -- |
 -- | - `fromJson`, for every JSON shape `decodeGraph` takes.
 -- | - `fromCsv`, for a list of links, one to a line: source, target, and
 -- |   optionally a value and further columns.
+-- | - `fromSankeyMatic`, for the text SankeyMATIC takes and saves:
+-- |   `Source [Amount] Target`, one flow to a line.
 -- |
--- | Neither judges the graph. A reader refuses only text that is not in
+-- | None judges the graph. A reader refuses only text that is not in
 -- | its format; duplicate ids, cycles, dangling links and weights that
 -- | make no sense are for whoever reads the graph next
 -- | (`Hylograph.Graph.JSON.Diagnostics`, or a consumer's own rules).
@@ -27,6 +29,9 @@ module Hylograph.Graph.JSON.Read
   , fromCsv
   , CsvFailure(..)
   , printCsvFailure
+  , fromSankeyMatic
+  , SankeyMaticFailure(..)
+  , printSankeyMaticFailure
   , statedWeights
   ) where
 
@@ -36,6 +41,7 @@ import Data.Argonaut.Core (Json)
 import Data.Argonaut.Core as J
 import Data.Argonaut.Parser as JP
 import Data.Array as Array
+import Data.Array.NonEmpty as NonEmpty
 import Data.Bifunctor (lmap)
 import Data.Either (Either(..))
 import Data.Foldable (foldl)
@@ -46,6 +52,10 @@ import Data.Number.Format as Format
 import Data.Show.Generic (genericShow)
 import Data.String as String
 import Data.String.CodeUnits as CodeUnits
+import Data.String.Regex (Regex)
+import Data.String.Regex as Regex
+import Data.String.Regex.Flags (global, ignoreCase, noFlags)
+import Data.String.Regex.Unsafe (unsafeRegex)
 import Data.Tuple (Tuple(..))
 import Foreign.Object as Object
 import Hylograph.Graph.JSON (DecodeFailure(..), Direction(..), GraphJSON, decodeGraph, defaultWeight, normaliseJson)
@@ -255,3 +265,150 @@ fieldsOf separatedBy pieces = map trimmed (foldl place [ { text: "", quoted: fal
     | otherwise = case Array.uncons (String.split (String.Pattern (CodeUnits.singleton separatedBy)) piece.text) of
         Nothing -> fields
         Just { head, tail } -> onto head false fields <> (tail <#> \text -> { text, quoted: false })
+
+-- =============================================================================
+-- SankeyMATIC
+-- =============================================================================
+
+-- | Why text is not a SankeyMATIC diagram.
+data SankeyMaticFailure
+  -- | No line names a flow.
+  = NoFlows
+  -- | A line (counted from one) that is no flow, node, setting, move or
+  -- | comment.
+  | NotALine { line :: Int }
+
+derive instance Eq SankeyMaticFailure
+derive instance Generic SankeyMaticFailure _
+
+instance Show SankeyMaticFailure where
+  show = genericShow
+
+-- | A failure as a sentence.
+printSankeyMaticFailure :: SankeyMaticFailure -> String
+printSankeyMaticFailure = case _ of
+  NoFlows -> "No line of this text names a flow: each is written Source [Amount] Target."
+  NotALine { line } -> "Line " <> show line <> " is not a flow (Source [Amount] Target), nor a node, setting or comment."
+
+-- | Read the text of a SankeyMATIC diagram (sankeymatic.com), as typed
+-- | into it or saved from it.
+-- |
+-- | - `Source [Amount] Target` is a link. A colour after the target
+-- |   (`#990000`, `#F90.7`) is kept as the link's `color` attribute and
+-- |   is no part of the target's name.
+-- | - What stands between the brackets is the weight as written, without
+-- |   its spaces: a number, or one of SankeyMATIC's two signs for an
+-- |   amount it works out itself, `*` (what the source has left) and `?`
+-- |   (what the target lacks). This reader works nothing out: the sign is
+-- |   given as the text of the weight, and the graph has `defaultWeight`
+-- |   there. Empty brackets are a weight not written.
+-- | - `:Name #colour` gives a node its `color` attribute, where a flow
+-- |   names that node. A node no flow names is not in the graph, as it
+-- |   is not in the diagram SankeyMATIC draws.
+-- | - Lines that are empty, comments (`//` or `'`), settings
+-- |   (`size w 600`), node attributes (`.label ...`) and moves
+-- |   (`move Name 0.1, 0.2`) are passed over: they say how the diagram
+-- |   is drawn, not what it is.
+-- |
+-- | Names are taken as written, without the spaces around them. Quotes
+-- | around a name and the dashes that hide a label (`-Name-`) are left
+-- | in the name.
+-- |
+-- | The nodes are the names the flows use, each once, in the order they
+-- | first appear. The graph is `Directed`. Links are in the order of
+-- | their lines.
+fromSankeyMatic :: String -> Either SankeyMaticFailure AsRead
+fromSankeyMatic text =
+  let
+    numbered = Array.mapWithIndex (\index line -> { line: index + 1, text: String.trim (String.replaceAll (String.Pattern "\x200B") (String.Replacement "") line) })
+      (String.split (String.Pattern "\n") text)
+    groups regex line = Regex.match regex line <#> \found -> map (fromMaybe "") (NonEmpty.toArray found)
+    read line = if Regex.test comment line.text then Right [] else flowOrOther line
+    flowOrOther line = case groups flowLine line.text of
+      Just [ _, source, amount, targetPlus ] ->
+        let
+          ended = case groups targetWithColour (String.trim targetPlus) of
+            Just [ _, target, colour ] | Regex.test colourAndOpacity colour -> { target: String.trim target, colour: Just colour }
+            _ -> { target: String.trim targetPlus, colour: Nothing }
+          written = case Regex.replace spaces "" amount of
+            "" -> Nothing
+            stated -> Just stated
+        in
+          if String.trim source == "" || ended.target == "" then Left (NotALine { line: line.line })
+          else Right
+            [ AFlow
+                { link:
+                    { source: String.trim source
+                    , target: ended.target
+                    , weight: fromMaybe defaultWeight (written >>= Number.fromString >>= \number -> if Number.isFinite number then Just number else Nothing)
+                    , relation: Nothing
+                    , attributes: Object.fromFoldable (Array.fromFoldable ended.colour <#> \colour -> Tuple "color" (J.fromString colour))
+                    }
+                , written
+                }
+            ]
+      _ -> case groups nodeLine line.text of
+        Just [ _, name, colour ] -> Right [ ANodeColour (String.trim name) colour ]
+        _ ->
+          if line.text == "" || Array.any (\regex -> Regex.test regex line.text) passedOver then Right []
+          else Left (NotALine { line: line.line })
+  in
+    foldl (\so line -> (<>) <$> so <*> read line) (Right []) numbered >>= \found ->
+      let
+        flows = Array.mapMaybe (case _ of
+          AFlow flow -> Just flow
+          ANodeColour _ _ -> Nothing) found
+        colourOf id = Array.findMap (case _ of
+          ANodeColour name colour | name == id && colour /= "" -> Just colour
+          _ -> Nothing) found
+      in
+        case flows of
+          [] -> Left NoFlows
+          _ -> Right
+            { graph:
+                { nodes: Array.nub (flows >>= \flow -> [ flow.link.source, flow.link.target ]) <#> \id ->
+                    { id, label: Nothing, attributes: Object.fromFoldable (Array.fromFoldable (colourOf id) <#> \colour -> Tuple "color" (J.fromString colour)) }
+                , links: map _.link flows
+                , directed: Directed
+                , metadata: Object.empty
+                }
+            , weights: map _.written flows
+            }
+
+-- What a line of a SankeyMATIC text gives the graph.
+data Stated
+  = AFlow { link :: { source :: String, target :: String, weight :: Number, relation :: Maybe String, attributes :: Object.Object Json }, written :: Maybe String }
+  | ANodeColour String String
+
+-- Source [Amount] Target, the amount a number, a sign, or nothing.
+flowLine :: Regex
+flowLine = unsafeRegex """^(.+)\[([\d\s.+-]*|\*|\?)\](.+)$""" noFlags
+
+-- A target with a colour after it.
+targetWithColour :: Regex
+targetWithColour = unsafeRegex """^(.+)\s+(#\S+)$""" noFlags
+
+colourAndOpacity :: Regex
+colourAndOpacity = unsafeRegex """^#([a-f0-9]{3,6})?(\.\d{1,4})?$""" ignoreCase
+
+-- :Name #colour, with what says how its flows are painted.
+nodeLine :: Regex
+nodeLine = unsafeRegex """^:(.+?)\s+(#[a-f0-9]{0,6}(?:\.\d{1,4})?)\s*(?:<<|>>)?\s*(?:<<|>>)?$""" ignoreCase
+
+comment :: Regex
+comment = unsafeRegex """^(?:'|//)""" noFlags
+
+spaces :: Regex
+spaces = unsafeRegex """\s""" global
+
+-- Lines that say how a diagram is drawn: settings with a
+-- value or a quoted text, node attributes, moves, and a node named
+-- with no colour.
+passedOver :: Array Regex
+passedOver =
+  [ unsafeRegex """^((?:\w+\s*){1,2}) (#?[\w.-]+)$""" noFlags
+  , unsafeRegex """^((?:\w+\s*){1,2}) '(.*)'$""" noFlags
+  , unsafeRegex """^\.([a-z]+)\s+(.+)$""" ignoreCase
+  , unsafeRegex """^move (.+) (-?\d(?:.\d+)?), (-?\d(?:.\d+)?)$""" noFlags
+  , unsafeRegex """^:\S.*$""" noFlags
+  ]

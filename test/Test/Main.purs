@@ -31,7 +31,7 @@ import Data.Graph.Weighted.DAG (DAGError(..))
 import Hylograph.Graph.JSON (DecodeFailure(..), Direction(..), Endpoint(..), Explanation(..), GraphJSON, Location(..), attribute, decodeGraph, decodeLinks, decodeNodes, defaultWeight, encodeGraph, fromParts, metadataValue, parseGraph, printDecodeFailure, printDirection)
 import Hylograph.Graph.JSON.Adapters (DirectionRefusal(..), GraphRefusal(..), danglingLinks, directedGraph, duplicateNodeIds, fromDirectedGraph, isolatedNodes, printDAGError, printDirectionRefusal, printGraphRefusal, toDAG, toGraph, toSimpleGraph, toWeightedDigraph)
 import Hylograph.Graph.JSON.Diagnostics (CheckFailure(..), Collection(..), Placement(..), decodeGraphChecked, diagnose, fieldHints, hasProblems, parseGraphChecked, printCheckFailure, printFieldHint, printProblems, report, unrecognisedKeys, validate)
-import Hylograph.Graph.JSON.Read (CsvFailure(..), fromCsv, fromJson, printCsvFailure)
+import Hylograph.Graph.JSON.Read (CsvFailure(..), SankeyMaticFailure(..), fromCsv, fromJson, fromSankeyMatic, printCsvFailure, printSankeyMaticFailure)
 import Hylograph.Graph.JSON.Sim (Seeding(..), defaultLink, defaultNode, resolveLinks, resolveLinksWith, toSim, toSimAround, toSimIn, toSimWith)
 import Node.Encoding (Encoding(..))
 import Node.FS.Sync (readTextFile)
@@ -60,6 +60,7 @@ main = do
   testErrorMessages
   testFieldHints
   testRead
+  testSankeyMatic
   testTopLevelKeys
   testValidate
   testDiagnose
@@ -1073,3 +1074,57 @@ testRead = do
 
   -- a cycle, a link to itself and a name used twice are read like any other
   assertEqual { actual: fromCsv "a,b,1\nb,a,1\na,a,1" <#> \made -> Array.length made.graph.links, expected: Right 3 }
+
+testSankeyMatic :: Effect Unit
+testSankeyMatic = do
+  log "Read: the text of a SankeyMATIC diagram"
+  let
+    text = String.joinWith "\n"
+      [ "// Sample budget"
+      , "' an older kind of comment, with [3] brackets in it"
+      , ""
+      , "Wages [1500] Budget"
+      , "Other [ 250.50 ] Budget #990000"
+      , "Budget [450] Taxes #F90.7"
+      , "  Budget [*] Savings & Fun  "
+      , "Budget [?] Housing #1"
+      , "Budget [] Unknown"
+      , ""
+      , ":Budget #708090"
+      , ":Taxes #f00.5 <<"
+      , ":Nowhere #00f"
+      , ":Wages"
+      , ".label Take-home"
+      , "size w 600"
+      , "  h 600"
+      , "labels fontface 'sans-serif'"
+      , "value prefix '$'"
+      , "move Taxes 0.1, -0.25"
+      ]
+    read = fromSankeyMatic text
+  assertEqual
+    { actual: read <#> \found -> map _.id found.graph.nodes
+    , expected: Right [ "Wages", "Budget", "Other", "Taxes", "Savings & Fun", "Housing #1", "Unknown" ]
+    }
+  assertEqual
+    { actual: read <#> _.weights
+    , expected: Right [ Just "1500", Just "250.50", Just "450", Just "*", Just "?", Nothing ]
+    }
+  assertEqual
+    { actual: read <#> \found -> map _.weight found.graph.links
+    , expected: Right [ 1500.0, 250.5, 450.0, defaultWeight, defaultWeight, defaultWeight ]
+    }
+  assertEqual
+    { actual: read <#> \found -> found.graph.links <#> \link -> Object.lookup "color" link.attributes >>= J.toString
+    , expected: Right [ Nothing, Just "#990000", Just "#F90.7", Nothing, Nothing, Nothing ]
+    }
+  assertEqual
+    { actual: read <#> \found -> found.graph.nodes <#> \node -> Object.lookup "color" node.attributes >>= J.toString
+    , expected: Right [ Nothing, Just "#708090", Nothing, Just "#f00.5", Nothing, Nothing, Nothing ]
+    }
+  assertTrue' "its links run the way they are written" ((read <#> _.graph.directed) == Right Directed)
+  assertEqual { actual: fromSankeyMatic "// nothing here\nsize w 600" <#> _.weights, expected: Left NoFlows }
+  assertEqual { actual: fromSankeyMatic "A [1] B\nA [1,000] C" <#> _.weights, expected: Left (NotALine { line: 2 }) }
+  assertEqual { actual: fromSankeyMatic "A [1] B\n\nthis is a sentence, not a flow" <#> _.weights, expected: Left (NotALine { line: 3 }) }
+  assertEqual { actual: fromSankeyMatic "[1] B" <#> _.weights, expected: Left (NotALine { line: 1 }) }
+  assertTrue' "each failure is said in a sentence" (printSankeyMaticFailure NoFlows /= printSankeyMaticFailure (NotALine { line: 3 }))

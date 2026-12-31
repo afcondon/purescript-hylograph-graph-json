@@ -15,6 +15,12 @@
   quoted fields, an optional header, and semicolons or tabs where there
   are no commas. It refuses only text that is not a list of links
   (`CsvFailure`); it judges nothing about the graph.
+- **`fromSankeyMatic`**: a reader for the text SankeyMATIC takes and
+  saves (`Source [Amount] Target`). Colours are kept as attributes;
+  settings, moves and comments are passed over; the signs for an amount
+  SankeyMATIC works out itself (`*`, `?`) are given as the weight's text
+  and nothing is worked out. It refuses only a line that is none of
+  these (`SankeyMaticFailure`).
 - Dependency: `numbers`.
 
 Nothing existing changed.
