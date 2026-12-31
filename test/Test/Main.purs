@@ -1077,6 +1077,18 @@ testRead = do
 
 testSankeyMatic :: Effect Unit
 testSankeyMatic = do
+  log "Read: rows of a table are not a list of links"
+  assertEqual
+    { actual: fromCsv "quantity,price,code,placed\n3,9.50,A12,2026-01-04\n1,2.00,B07,2026-01-05" <#> _.weights
+    , expected: Left (OtherColumns { names: [ "quantity", "price", "code", "placed" ] })
+    }
+  assertEqual { actual: fromCsv "place,other,amount\nCoal,Power,25" <#> _.weights, expected: Left (OtherColumns { names: [ "place", "other", "amount" ] }) }
+  assertEqual { actual: fromCsv "Coal,Power,25\nPower,Homes,10" <#> _.weights, expected: Right [ Just "25", Just "10" ] }
+  assertEqual { actual: fromCsv "a,b\nb,c" <#> _.weights, expected: Right [ Nothing, Nothing ] }
+  assertEqual { actual: fromCsv "a,b,high\nb,c,low" <#> _.weights, expected: Right [ Just "high", Just "low" ] }
+  assertEqual { actual: fromCsv "a,b\nb,c,3" <#> _.weights, expected: Right [ Nothing, Just "3" ] }
+  assertEqual { actual: fromCsv "from,to,amount,kind\nCoal,Power,25,fuel" <#> _.weights, expected: Right [ Just "25" ] }
+  assertTrue' "the refusal names the columns" (String.contains (Pattern "quantity, price, code, placed") (printCsvFailure (OtherColumns { names: [ "quantity", "price", "code", "placed" ] })))
   log "Read: the text of a SankeyMATIC diagram"
   let
     text = String.joinWith "\n"

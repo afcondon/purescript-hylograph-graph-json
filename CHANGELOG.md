@@ -21,6 +21,9 @@
   SankeyMATIC works out itself (`*`, `?`) are given as the weight's text
   and nothing is worked out. It refuses only a line that is none of
   these (`SankeyMaticFailure`).
+- `fromCsv` refuses text whose first line plainly names columns that
+  are not the ends of a link (`OtherColumns`): rows of a table, which
+  it would otherwise have read as links, the header among them.
 - Dependency: `numbers`.
 
 Nothing existing changed.

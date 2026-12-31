@@ -107,6 +107,9 @@ data CsvFailure
   -- | A quoted field opened on this line (counted from one) and never
   -- | closed.
   | UnclosedQuote { line :: Int }
+  -- | The first line names columns, and its first two are not the ends
+  -- | of a link: rows of a table, most likely, and no list of links.
+  | OtherColumns { names :: Array String }
 
 derive instance Eq CsvFailure
 derive instance Generic CsvFailure _
@@ -120,6 +123,7 @@ printCsvFailure = case _ of
   NoLinks -> "No line of this text names a link: each wants a source and a target, then optionally a value."
   NotALink { line } -> "Line " <> show line <> " names no link: it wants a source and a target, then optionally a value."
   UnclosedQuote { line } -> "A quoted field opens on line " <> show line <> " and is never closed."
+  OtherColumns { names } -> "The first line names columns (" <> String.joinWith ", " names <> "), and the first two are not the ends of a link, such as source and target. These look like the rows of a table, which is not a list of links."
 
 -- | Read a list of links: one to a line, the first field its source, the
 -- | second its target, the third (where there is one) its value. Fields
@@ -133,7 +137,11 @@ printCsvFailure = case _ of
 -- | - The first line is a header, and names the columns, where its first
 -- |   two fields are a known pair of names for the ends of a link
 -- |   (`source`/`target`, `from`/`to`, and a few more, in any case).
--- |   Otherwise it is a link like the rest.
+-- |   Otherwise it is a link like the rest; unless it plainly names
+-- |   columns of some other kind, when the text is refused
+-- |   (`OtherColumns`). It plainly names columns where none of its fields
+-- |   is a number and a later line has a number under one of them. Taken
+-- |   as a link, such a line would make a link of two column names.
 -- | - Lines with nothing on them are passed over.
 -- |
 -- | The nodes are the names the links use, each once, in the order they
@@ -172,6 +180,7 @@ fromCsv text = rows text >>= \found ->
   in
     case headed.links of
       [] -> Left NoLinks
+      _ | Array.null headed.names && namesColumns all -> Left (OtherColumns { names: fromMaybe [] (Array.head all <#> _.fields) })
       lines -> foldl (\so row -> Array.snoc <$> so <*> link row) (Right []) lines <#> \links ->
         { graph:
             { nodes: Array.nub (links >>= \made -> [ made.link.source, made.link.target ]) <#> \id -> { id, label: Nothing, attributes: Object.empty }
@@ -181,6 +190,20 @@ fromCsv text = rows text >>= \found ->
             }
         , weights: map _.written links
         }
+
+-- Whether the first of these rows names columns: no field of it a
+-- number, and a number under one of its fields in some later row.
+namesColumns :: Array { line :: Int, fields :: Array String } -> Boolean
+namesColumns found = case Array.uncons found of
+  Just { head, tail } ->
+    let
+      isNumber field = (Number.fromString field <#> Number.isFinite) == Just true
+      named = Array.mapWithIndex (\index field -> { index, field }) head.fields # Array.filter (\column -> column.field /= "")
+    in
+      Array.length named >= 2
+        && not (Array.any (\column -> isNumber column.field) named)
+        && Array.any (\row -> Array.any (\column -> (Array.index row.fields column.index <#> isNumber) == Just true) named) tail
+  Nothing -> false
 
 -- The names a header gives the two ends of a link.
 isHeader :: Array String -> Boolean
