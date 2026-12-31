@@ -200,12 +200,12 @@ separator text =
 
 -- A row as it is being read: the text of each field with whether it was
 -- quoted, since only a field that was not is trimmed.
-type Row = { line :: Int, fields :: Array { text :: String, quoted :: Boolean } }
+type Line = { line :: Int, fields :: Array { text :: String, quoted :: Boolean } }
 
 -- The rows of a text, each with the line it starts on, not yet split at
 -- separators but with quoted stretches marked: a row is an array of
 -- pieces, alternately outside and inside quotes.
-rows :: String -> Either CsvFailure (Array Row)
+rows :: String -> Either CsvFailure (Array Line)
 rows text = finish (foldl step start (CodeUnits.toCharArray text))
   where
   start = { done: [], pieces: [], piece: "", quoted: false, wasQuote: false, line: 1, began: 1, opened: 1 }
