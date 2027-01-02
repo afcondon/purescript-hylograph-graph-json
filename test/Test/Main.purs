@@ -1089,6 +1089,10 @@ testSankeyMatic = do
   assertEqual { actual: fromCsv "a,b\nb,c,3" <#> _.weights, expected: Right [ Nothing, Just "3" ] }
   assertEqual { actual: fromCsv "from,to,amount,kind\nCoal,Power,25,fuel" <#> _.weights, expected: Right [ Just "25" ] }
   assertTrue' "the refusal names the columns" (String.contains (Pattern "quantity, price, code, placed") (printCsvFailure (OtherColumns { names: [ "quantity", "price", "code", "placed" ] })))
+  assertEqual
+    { actual: fromCsv "coal,power,lots\ngas,power,2" # lmap printCsvFailure # map _.weights
+    , expected: Left "The first line names columns (coal, power, lots), and the first two are not the ends of a link, such as source and target. These look like the rows of a table; or, if the first line was meant as a link, its value is not a number."
+    }
   log "Read: the text of a SankeyMATIC diagram"
   let
     text = String.joinWith "\n"

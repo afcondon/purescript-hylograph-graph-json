@@ -108,7 +108,8 @@ data CsvFailure
   -- | closed.
   | UnclosedQuote { line :: Int }
   -- | The first line names columns, and its first two are not the ends
-  -- | of a link: rows of a table, most likely, and no list of links.
+  -- | of a link: rows of a table, most likely, and no list of links. Or
+  -- | it was meant as a link, and its value is not a number.
   | OtherColumns { names :: Array String }
 
 derive instance Eq CsvFailure
@@ -123,7 +124,7 @@ printCsvFailure = case _ of
   NoLinks -> "No line of this text names a link: each wants a source and a target, then optionally a value."
   NotALink { line } -> "Line " <> show line <> " names no link: it wants a source and a target, then optionally a value."
   UnclosedQuote { line } -> "A quoted field opens on line " <> show line <> " and is never closed."
-  OtherColumns { names } -> "The first line names columns (" <> String.joinWith ", " names <> "), and the first two are not the ends of a link, such as source and target. These look like the rows of a table, which is not a list of links."
+  OtherColumns { names } -> "The first line names columns (" <> String.joinWith ", " names <> "), and the first two are not the ends of a link, such as source and target. These look like the rows of a table; or, if the first line was meant as a link, its value is not a number."
 
 -- | Read a list of links: one to a line, the first field its source, the
 -- | second its target, the third (where there is one) its value. Fields
@@ -141,7 +142,9 @@ printCsvFailure = case _ of
 -- |   columns of some other kind, when the text is refused
 -- |   (`OtherColumns`). It plainly names columns where none of its fields
 -- |   is a number and a later line has a number under one of them. Taken
--- |   as a link, such a line would make a link of two column names.
+-- |   as a link, such a line would make a link of two column names. A
+-- |   first link whose value is mistyped (`coal,power,lots`) cannot be
+-- |   told from one, and the sentence of the refusal says both.
 -- | - Lines with nothing on them are passed over.
 -- |
 -- | The nodes are the names the links use, each once, in the order they

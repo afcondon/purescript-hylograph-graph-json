@@ -23,7 +23,9 @@
   these (`SankeyMaticFailure`).
 - `fromCsv` refuses text whose first line plainly names columns that
   are not the ends of a link (`OtherColumns`): rows of a table, which
-  it would otherwise have read as links, the header among them.
+  it would otherwise have read as links, the header among them. A first
+  link whose value is not a number, over others whose values are, is
+  refused the same way, and the sentence covers both.
 - Dependency: `numbers`.
 
 Nothing existing changed.
