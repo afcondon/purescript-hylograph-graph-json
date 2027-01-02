@@ -25,7 +25,9 @@
   are not the ends of a link (`OtherColumns`): rows of a table, which
   it would otherwise have read as links, the header among them. A first
   link whose value is not a number, over others whose values are, is
-  refused the same way, and the sentence covers both.
+  refused the same way, and the sentence covers both where the first
+  line is a source, a target and a value; otherwise it speaks of a table
+  only.
 - Dependency: `numbers`.
 
 Nothing existing changed.

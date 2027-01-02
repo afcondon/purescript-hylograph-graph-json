@@ -1093,6 +1093,14 @@ testSankeyMatic = do
     { actual: fromCsv "coal,power,lots\ngas,power,2" # lmap printCsvFailure # map _.weights
     , expected: Left "The first line names columns (coal, power, lots), and the first two are not the ends of a link, such as source and target. These look like the rows of a table; or, if the first line was meant as a link, its value is not a number."
     }
+  let
+    tableOnly names = "The first line names columns (" <> names <> "), and the first two are not the ends of a link, such as source and target. These look like the rows of a table."
+    refusalOf text = fromCsv text # lmap printCsvFailure # map _.weights
+  -- only a source, a target and a value may have been meant as a link
+  assertEqual { actual: refusalOf "quantity,price,code,placed\n3,9.50,A12,2026-01-04", expected: Left (tableOnly "quantity, price, code, placed") }
+  assertEqual { actual: refusalOf "a,b\n1,2", expected: Left (tableOnly "a, b") }
+  assertEqual { actual: refusalOf "a,b,\n1,2,3", expected: Left (tableOnly "a, b, ") }
+  assertEqual { actual: refusalOf "a,,c\n1,2,3", expected: Left (tableOnly "a, , c") }
   log "Read: the text of a SankeyMATIC diagram"
   let
     text = String.joinWith "\n"
